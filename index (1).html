@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>QA Daily Activity Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#eef1f4;--panel:#fff;--ink:#1b2430;--mute:#667385;--line:#d8dee6;--accent:#1f5f8b;--bug:#b4432f;--ok:#2d7a4f;--hl:#e3eef6;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#12171d;--panel:#1b222b;--ink:#e6ebf1;--mute:#93a0b0;--line:#2c3744;--accent:#6bb2e0;--bug:#f08a74;--ok:#6fcf97;--hl:#22313f}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#12171d;--panel:#1b222b;--ink:#e6ebf1;--mute:#93a0b0;--line:#2c3744;--accent:#6bb2e0;--bug:#f08a74;--ok:#6fcf97;--hl:#22313f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+h1{font-size:24px;margin:0}h2{font-size:16px;margin:0 0 12px}
+.sub{color:var(--mute);margin:2px 0 0}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,button{font:inherit;color:var(--ink)}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;width:100%}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:7px 14px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bar input{width:auto}
+.totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin-bottom:18px}
+.t{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+.t b{display:block;font-size:24px;line-height:1.15}.t span{color:var(--mute);font-size:13px}
+.t.bug b{color:var(--bug)}.t.ok b{color:var(--ok)}
+.grid{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.stack{display:grid;gap:16px;min-width:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+label{display:block;font-size:13px;color:var(--mute);margin-bottom:3px}
+.f{margin-bottom:10px}
+.up{border:1px dashed var(--line);border-radius:6px;padding:10px;margin-bottom:12px;background:var(--hl)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:620px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--mute);font-weight:600;white-space:nowrap}
+td.n,th.n{text-align:right}
+td button{padding:2px 8px;color:var(--bug)}
+.tag{font-size:12px;padding:1px 7px;border-radius:10px;background:var(--hl);white-space:nowrap}
+.tag.blk{background:var(--bug);color:#fff}
+.empty{color:var(--mute);padding:14px 0;text-align:center}
+.note{font-size:12px;color:var(--mute);margin:8px 0 0}
+</style>
+</head>
+<body>
+<section id="authBox" class="panel" style="max-width:420px;margin:8vh auto;padding:24px">
+  <h1 style="font-size:22px;margin-bottom:8px">QA Daily Activity Tracker</h1>
+  <p class="sub" style="margin-bottom:16px">Sign in to access your team's shared tracker.</p>
+  <div class="f"><label for="authEmail">Email</label><input id="authEmail" type="email" autocomplete="username" placeholder="you@company.com"></div>
+  <div class="f"><label for="authPassword">Password</label><input id="authPassword" type="password" autocomplete="current-password" placeholder="Your password"></div>
+  <div class="bar"><button class="primary" id="loginBtn">Sign in</button><button id="signupBtn">Create account</button></div>
+  <p id="authMsg" class="note" role="status">Each team member needs their own account.</p>
+</section>
+<div class="wrap" id="app" hidden>
+<header>
+  <div><h1>QA daily activity</h1><p class="sub">Log work by project and module. Automation engineers log documentation and pull requests.</p></div>
+  <div class="bar">
+    <label for="day" style="margin:0">Date</label><input type="date" id="day">
+    <button id="csv">Export CSV</button><button id="logoutBtn">Sign out</button>
+  </div>
+</header>
+
+<section class="totals" id="totals" aria-label="Totals for the selected day"></section>
+
+<section class="panel" style="margin-bottom:16px"><h2>People</h2><div id="people" class="bar"></div></section>
+<div class="grid">
+  <section class="panel">
+    <h2>Log activity</h2>
+    <div class="f"><label for="qa">Your name</label><input id="qa" list="dl-qa" autocomplete="off" placeholder="e.g. Ayesha"></div>
+    <div class="f"><label for="type">What did you do?</label>
+      <select id="type">
+        <optgroup label="QA"></optgroup>
+        <optgroup label="Automation engineer"></optgroup>
+      </select></div>
+    <div class="up" id="upBox" hidden>
+      <label for="xl">Import from test case sheet (.xlsx, .xls, .csv)</label>
+      <input type="file" id="xl" accept=".xlsx,.xls,.csv">
+      <p class="note">Needs a column named Status with Pass/Fail values. An optional Module column splits the counts by module. Uses the project and name above.</p>
+      <div id="upMsg" class="note" role="status"></div>
+      <div id="upList" class="note"></div>
+    </div>
+    <div id="fields"></div>
+    <button class="primary" id="add" style="width:100%">Save entry</button>
+    <div id="msg" class="note" role="status"></div>
+    <datalist id="dl-qa"></datalist><datalist id="dl-project"></datalist><datalist id="dl-module"></datalist>
+  </section>
+
+  <div class="stack">
+    <section class="panel" id="personBox" hidden><h2 id="pTitle"></h2><div id="pSum" class="note" style="margin:0 0 10px"></div><div class="scroll" id="pLog"></div></section>
+    <section class="panel"><h2>By project</h2><div class="scroll" id="proj"></div></section>
+    <section class="panel"><h2>Automation engineers</h2><div class="scroll" id="auto"></div></section>
+    <section class="panel"><h2 id="logTitle">Entries</h2><div class="scroll" id="log"></div></section>
+  </div>
+</div>
+</div>
+
+<script>
+const SUPABASE_URL="https://uesswuhpihmxefbfbnwk.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY="sb_publishable_JTDdnEGGkc_nn4FN28wH1Q_VmwP6MqS";
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+let currentUser=null,currentRole="qa";
+const P=["project","Project","t"], M=["module","Module","t"], TK=["ticket","Ticket no(s). - separate with commas","t"];
+const TYPES={
+ ticket:{l:"Ticket tested",g:0,f:[P,TK]},
+ cases:{l:"Test cases executed",g:0,f:[P,M,TK,["passed","Passed","n"],["failed","Failed","n"]]},
+ run:{l:"Sanity / smoke / functional / regression run",g:0,f:[["kind","Run type","s",["Sanity","Smoke","Functional","Regression"]],P,TK,["change","Change / build / ticket tested on","t"]]},
+ bug:{l:"Bug raised",g:0,f:[P,M,TK,["bugid","Bug ID (optional)","t"]]},
+ reverify:{l:"Bug re-verified",g:0,f:[P,M,TK,["bugid","Bug ID (optional)","t"]]},
+ blocker:{l:"Blocker",g:0,f:[P,["ticket","Blocked ticket no(s). - separate with commas","t"],["note","What is blocking?","t"]]},
+ doc:{l:"Documentation for automation",g:1,f:[P,M,["pct","Documentation done (%)","n"]]},
+ pr:{l:"Pull requests (GitHub)",g:1,f:[["gh","GitHub username","t"],["repo","Repository","t"],["created","PRs created","n"],["merged","PRs merged","n"]]}
+};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let rows=[],who="";
+async function load(){
+  const {data,error}=await sb.from("qa_activities").select("*").order("date",{ascending:false}).order("created_at",{ascending:false});
+  if(error){msg("Could not load team activities: "+error.message);return}
+  rows=data||[];render();
+}
+function showAuth(message=""){$("authBox").hidden=false;$("app").hidden=true;$("authMsg").textContent=message||"Each team member needs their own account."}
+async function enterApp(user){
+  currentUser=user;
+  const {data:profile}=await sb.from("profiles").select("role,full_name").eq("id",user.id).maybeSingle();
+  currentRole=profile?.role||"qa";
+  $("authBox").hidden=true;$("app").hidden=false;
+  await load();
+  if(currentRole==="admin")msg("Signed in as Admin. You can view the whole team's activity.");
+}
+$("loginBtn").onclick=async()=>{
+  const email=$("authEmail").value.trim(),password=$("authPassword").value;
+  if(!email||!password){$("authMsg").textContent="Enter your email and password.";return}
+  $("authMsg").textContent="Signing in...";
+  const {data,error}=await sb.auth.signInWithPassword({email,password});
+  if(error){$("authMsg").textContent=error.message;return}
+  await enterApp(data.user);
+};
+$("signupBtn").onclick=async()=>{
+  const email=$("authEmail").value.trim(),password=$("authPassword").value;
+  if(!email||password.length<6){$("authMsg").textContent="Enter an email and a password of at least 6 characters.";return}
+  $("authMsg").textContent="Creating account...";
+  const {data,error}=await sb.auth.signUp({email,password});
+  if(error){$("authMsg").textContent=error.message;return}
+  if(data.session) await enterApp(data.user);
+  else $("authMsg").textContent="Account created. If email confirmation is enabled, confirm your email and then sign in.";
+};
+$("logoutBtn").onclick=async()=>{await sb.auth.signOut();currentUser=null;rows=[];showAuth("You have signed out.")};
+sb.auth.onAuthStateChange((event,session)=>{
+  if(event==="SIGNED_OUT"){currentUser=null;rows=[];showAuth()}
+  else if(event==="INITIAL_SESSION"&&session?.user) enterApp(session.user);
+});
+function msg(t){$("msg").textContent=t}
+function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
+const og=document.querySelectorAll("#type optgroup");
+Object.keys(TYPES).forEach(k=>{const o=document.createElement("option");o.value=k;o.textContent=TYPES[k].l;og[TYPES[k].g].appendChild(o)});
+
+function drawForm(){
+  const t=TYPES[$("type").value];
+  $("upBox").hidden=$("type").value!=="cases";
+  $("fields").innerHTML=t.f.map(([k,l,ty,opts])=>{
+    const id="x_"+k;
+    if(ty==="s")return `<div class="f"><label for="${id}">${l}</label><select id="${id}">${opts.map(o=>`<option>${o}</option>`).join("")}</select></div>`;
+    const list=k==="project"?' list="dl-project"':k==="module"?' list="dl-module"':"";
+    return `<div class="f"><label for="${id}">${l}</label><input id="${id}"${list} ${ty==="n"?'type="number" min="0" value="0"':'autocomplete="off"'}></div>`}).join("");
+}
+function lists(){
+  const u=k=>[...new Set(rows.map(r=>r[k]).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join("");
+  $("dl-qa").innerHTML=u("qa");$("dl-project").innerHTML=u("project");$("dl-module").innerHTML=u("module");
+}
+$("type").onchange=drawForm;
+
+$("add").onclick=async()=>{
+  const qa=$("qa").value.trim(),type=$("type").value,t=TYPES[type];
+  if(!qa){msg("Enter your name first.");return}
+  const rec={id:Date.now()+"-"+Math.random().toString(36).slice(2,6),date:$("day").value,qa,type};
+  for(const [k,l,ty] of t.f){const v=$("x_"+k).value.trim();rec[k]=ty==="n"?Math.max(0,parseInt(v,10)||0):v}
+  if(t.f.some(f=>f[0]==="project")&&!rec.project){msg("Enter the project.");return}
+  if(type==="blocker"&&!rec.ticket){msg("Enter the blocked ticket number.");return}
+  if(type==="ticket"&&!rec.ticket){msg("Enter the ticket number.");return}
+  if(type==="pr"&&!rec.gh){msg("Enter the GitHub username.");return}
+  if(type==="doc"&&rec.pct>100){msg("Documentation cannot be over 100%.");return}
+  if(type==="cases"&&window.pendingSrc){rec.src=window.pendingSrc;window.pendingSrc=""}
+  const {data,error}=await sb.from("qa_activities").insert({...rec,user_id:currentUser.id}).select().single();
+  if(error){msg("Could not save entry: "+error.message);return}
+  rows.unshift(data);drawForm();msg("Saved to the shared tracker: "+t.l+".");render();
+};
+
+$("xl").onchange=async e=>{
+  const msg=t=>{const u=$("upMsg");u.textContent=t;u.style.color=/^Imported/.test(t)?"var(--ok)":"var(--bug)";u.style.fontWeight="600";u.style.fontSize="13px"};
+  msg("Reading file...");u_reset();
+  const file=e.target.files[0];if(!file)return;e.target.value="";
+  const qa=$("qa").value.trim(),project=$("x_project").value.trim();
+  if(typeof XLSX==="undefined"){msg("The spreadsheet reader did not load. Check your connection and reload.");return}
+  try{
+    const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});
+    const data=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
+    if(!data.length){msg("The first sheet is empty.");return}
+    const keys=Object.keys(data[0]),find=n=>keys.find(k=>k.trim().toLowerCase()===n);
+    const sk=find("status")||keys.find(k=>/status/i.test(k)),mk=find("module")||keys.find(k=>/module/i.test(k));
+    if(!sk){msg("No Status column found. Columns seen: "+keys.join(", "));return}
+    const g={};let skipped=0;
+    data.forEach(r=>{const s=String(r[sk]).toLowerCase(),m=mk?String(r[mk]).trim():"";
+      const o=g[m]||(g[m]={passed:0,failed:0});
+      if(/pass/.test(s))o.passed++;else if(/fail/.test(s))o.failed++;else skipped++});
+    let p=0,f=0;const mods=[];
+    Object.entries(g).forEach(([m,o])=>{if(!o.passed&&!o.failed)return;p+=o.passed;f+=o.failed;mods.push(`${m||"no module"}: ${o.passed} passed, ${o.failed} failed`)});
+    $("x_passed").value=p;$("x_failed").value=f;
+    if(mods.length===1&&mk&&Object.keys(g)[0])$("x_module").value=Object.keys(g)[0];
+    window.pendingSrc=file.name;
+    msg(`Imported ${p} passed and ${f} failed from ${file.name} (sheet "${wb.SheetNames[0]}", ${data.length} rows, file saved ${new Date(file.lastModified).toLocaleTimeString()}) into the fields below. ${skipped} rows without a Pass/Fail status were skipped.`+(mods.length>1?" By module: "+mods.join("; ")+". Enter the project and module, then click Save entry.":" Enter the project and click Save entry."));
+  }catch(err){msg("Could not read that file. Try .xlsx or .csv.")}
+  e.target.value="";
+};
+
+function u_reset(){$("upMsg").style.color="var(--mute)"}
+const sum=(l,t,k)=>l.filter(r=>r.type===t).reduce((a,r)=>a+(r[k]||0),0);
+const tk=l=>[...new Set(l.flatMap(r=>String(r.ticket||"").split(/[,;\s]+/).filter(Boolean)))];
+const cnt=(l,t)=>l.filter(r=>r.type===t).length;
+function canDelete(r){return currentRole==="admin" || (currentUser && r.user_id===currentUser.id)}
+function deleteButton(r){return canDelete(r)?`<button data-del="${esc(r.id)}" aria-label="Delete entry">Delete</button>`:""}
+function people(){
+  const names=[...new Set(rows.map(r=>r.qa))].sort();
+  $("people").innerHTML=names.length?names.map(n=>`<button data-who="${esc(n)}" style="${n===who?"background:var(--accent);color:#fff;border-color:var(--accent)":""}">${esc(n)} (${rows.filter(r=>r.qa===n).length})</button>`).join(""):'<span class="note">Names appear here after the first entry is saved.</span>';
+  const box=$("personBox");
+  if(!who||!names.includes(who)){box.hidden=true;return}
+  const q=rows.filter(r=>r.qa===who).sort((a,b)=>b.date.localeCompare(a.date));
+  box.hidden=false;$("pTitle").textContent=who+" - all records";
+  $("pSum").innerHTML=`${new Set(q.map(r=>r.date)).size} days logged. Tickets tested: ${tk(q.filter(r=>r.type==="ticket")).length}. Cases passed / failed: ${sum(q,"cases","passed")} / ${sum(q,"cases","failed")}. Bugs raised: ${cnt(q,"bug")}. Re-verified: ${cnt(q,"reverify")}. Blockers: ${cnt(q,"blocker")}. PRs created: ${sum(q,"pr","created")}.`;
+  $("pLog").innerHTML="<table><thead><tr><th>Date</th><th>Activity</th><th>Project / module</th><th>Details</th><th></th></tr></thead><tbody>"+q.map(r=>{const t=TYPES[r.type];
+    const det=t.f.filter(f=>f[0]!=="project"&&f[0]!=="module").map(f=>r[f[0]]!==""&&r[f[0]]!=null?`${f[1]}: ${esc(r[f[0]])}`:"").filter(Boolean).join(", ");
+    return `<tr><td>${esc(r.date)}</td><td><span class="tag ${r.type==="blocker"?"blk":""}">${esc(t.l)}</span></td><td>${esc(r.project||"")}${r.module?" / "+esc(r.module):""}</td><td>${det}</td><td>${deleteButton(r)}</td></tr>`}).join("")+"</tbody></table>";
+}
+function render(){
+  lists();people();
+  const day=$("day").value,L=rows.filter(r=>r.date===day&&(!who||r.qa===who));
+  const runs=k=>L.filter(r=>r.type==="run"&&r.kind===k).length;
+  const tiles=[["Tickets tested",tk(L.filter(r=>r.type==="ticket")).length],["Test cases run",sum(L,"cases","passed")+sum(L,"cases","failed")],["Passed",sum(L,"cases","passed"),"ok"],["Failed",sum(L,"cases","failed"),"bug"],
+   ["Bugs raised",cnt(L,"bug"),"bug"],["Bugs re-verified",cnt(L,"reverify"),"ok"],["Blockers",cnt(L,"blocker"),"bug"],
+   ["Sanity / smoke / func. / regr.",["Sanity","Smoke","Functional","Regression"].map(runs).join(" / ")],["PRs created",sum(L,"pr","created")]];
+  $("totals").innerHTML=tiles.map(([l,v,c])=>`<div class="t ${c||""}"><b>${v}</b><span>${l}</span></div>`).join("");
+
+  const projs=[...new Set(L.map(r=>r.project).filter(Boolean))].sort();
+  $("proj").innerHTML=!projs.length?'<div class="empty">No project activity for this date.</div>':
+   "<table><thead><tr><th>Project</th><th class='n'>Tickets</th><th class='n'>Cases P / F</th><th>Runs</th><th>Bugs raised (by module)</th><th>Re-verified (by module)</th><th>Blockers</th></tr></thead><tbody>"+
+   projs.map(p=>{const q=L.filter(r=>r.project===p);
+     const byMod=t=>{const m={};q.filter(r=>r.type===t).forEach(r=>{const k=r.module||"no module";m[k]=(m[k]||0)+1});return Object.entries(m).map(([k,v])=>`${esc(k)}: ${v}`).join("<br>")||"-"};
+     const rn=["Sanity","Smoke","Functional","Regression"].map(k=>{const c=q.filter(r=>r.type==="run"&&r.kind===k).length;return c?`${k} ${c}`:""}).filter(Boolean).join("<br>")||"-";
+     const bl=q.filter(r=>r.type==="blocker").flatMap(r=>tk([r])).map(t=>`<span class="tag blk">${/^\d+$/.test(t)?esc(p)+"-":""}${esc(t)}</span>`).join(" ")||"-";
+     return `<tr><td>${esc(p)}</td><td class="n">${tk(q.filter(r=>r.type==="ticket")).length}</td><td class="n">${sum(q,"cases","passed")} / ${sum(q,"cases","failed")}</td><td>${rn}</td><td>${byMod("bug")}</td><td>${byMod("reverify")}</td><td>${bl}</td></tr>`}).join("")+"</tbody></table>";
+
+  const eng=[...new Set(L.filter(r=>r.type==="doc"||r.type==="pr").map(r=>r.qa))].sort();
+  $("auto").innerHTML=!eng.length?'<div class="empty">No documentation or pull request entries for this date.</div>':
+   "<table><thead><tr><th>Engineer</th><th>GitHub</th><th class='n'>PRs created</th><th class='n'>PRs merged</th><th>Documentation done</th></tr></thead><tbody>"+
+   eng.map(n=>{const q=L.filter(r=>r.qa===n);
+     const docs=q.filter(r=>r.type==="doc").map(r=>`${esc(r.project)}${r.module?" / "+esc(r.module):""}: ${r.pct}%`).join("<br>")||"-";
+     const gh=[...new Set(q.filter(r=>r.type==="pr").map(r=>r.gh))].map(esc).join(", ")||"-";
+     return `<tr><td>${esc(n)}</td><td>${gh}</td><td class="n">${sum(q,"pr","created")}</td><td class="n">${sum(q,"pr","merged")}</td><td>${docs}</td></tr>`}).join("")+"</tbody></table>";
+
+  const fl={};L.filter(r=>r.src).forEach(r=>{const o=fl[r.src]||(fl[r.src]={p:0,f:0});o.p+=r.passed;o.f+=r.failed});
+  $("upList").innerHTML=Object.keys(fl).length?"<b>Imported files for this date:</b><br>"+Object.entries(fl).map(([n,o])=>`${esc(n)}: ${o.p} passed, ${o.f} failed`).join("<br>"):"";
+  $("logTitle").textContent="Entries for "+day+(who?" - "+who:" - everyone");
+  $("log").innerHTML=!L.length?'<div class="empty">Nothing logged for this date yet.</div>':
+   "<table><thead><tr><th>Name</th><th>Activity</th><th>Project / module</th><th>Details</th><th></th></tr></thead><tbody>"+
+   L.map(r=>{const t=TYPES[r.type];
+     const det=t.f.filter(f=>f[0]!=="project"&&f[0]!=="module").map(f=>r[f[0]]!==""&&r[f[0]]!=null?`${f[1]}: ${esc(r[f[0]])}`:"").filter(Boolean).join(", ")+(r.src?` (from ${esc(r.src)})`:"");
+     return `<tr><td>${esc(r.qa)}</td><td><span class="tag ${r.type==="blocker"?"blk":""}">${esc(t.l)}</span></td><td>${esc(r.project||"")}${r.module?" / "+esc(r.module):""}</td><td>${det}</td><td>${deleteButton(r)}</td></tr>`}).join("")+"</tbody></table>";
+}
+$("log").onclick=async e=>{const id=e.target.dataset&&e.target.dataset.del;if(!id)return;const {error}=await sb.from("qa_activities").delete().eq("id",id);if(error){msg("Could not delete entry: "+error.message);return}rows=rows.filter(r=>r.id!==id);render()};
+$("pLog").onclick=$("log").onclick;
+$("people").onclick=e=>{const b=e.target.closest("button");if(!b)return;who=who===b.dataset.who?"":b.dataset.who;if(who)$("qa").value=who;render()};
+$("day").onchange=render;
+$("csv").onclick=()=>{
+  const head=["date","qa","type","project","module","ticket","kind","change","bugid","note","passed","failed","pct","gh","repo","created","merged","src"];
+  const q=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([[head.join(","),...rows.map(r=>head.map(h=>q(r[h])).join(","))].join("\n")],{type:"text/csv"}));
+  a.download="qa-activity.csv";a.click();
+};
+$("day").value=today();drawForm();showAuth();
+</script>
+</body>
+</html>
